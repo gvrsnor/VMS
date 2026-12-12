@@ -51,13 +51,16 @@ h2{font-size:1.15rem;margin:1.8rem 0 .6rem;font-weight:800}
 .pgrp{padding:0 .8rem .6rem 3.2rem}
 .pgrp h4{margin:.7rem 0 .15rem;font-size:.95rem;display:flex;gap:.6rem;align-items:baseline}
 .pgrp h4 .r{margin:0}
-.pgrp h4 .t{margin-left:auto;font-weight:800;font-variant-numeric:tabular-nums}
+.pgrp h4 .t{margin-left:.2rem;font-weight:800;font-variant-numeric:tabular-nums}
 .pgrp ul.g{padding:0}
 .sc{margin-left:.35rem}
 button.chip{border:0;border-left:3px solid var(--c);width:100%;text-align:left;font-family:inherit;color:inherit;cursor:pointer}
 .tip{position:fixed;z-index:50;max-width:19rem;background:var(--card);color:var(--ink);border:1px solid var(--line);border-left:4px solid var(--c,var(--head));border-radius:10px;padding:.7rem .9rem;box-shadow:0 8px 24px rgba(0,0,0,.2);font-size:.88rem;pointer-events:none}
 .tip[hidden]{display:none}
 .tip b{display:block}
+.tip.pin{pointer-events:auto;padding-right:2rem}
+.tip .x{position:absolute;top:.3rem;right:.4rem;border:0;background:none;color:var(--mute);font-size:1rem;cursor:pointer;padding:.2rem}
+.tip a{color:var(--link);font-weight:600;word-break:break-word}
 .tip .k{color:var(--mute);font-size:.8rem}
 .tip div+div{margin-top:.2rem}
 .form{display:flex;gap:.4rem;align-items:center;flex-wrap:wrap;margin:.2rem 0 .9rem}
@@ -124,7 +127,21 @@ const rk = (r) => { const i = ORDER.indexOf(r); return i < 0 ? 99 : i; };
 const fmt = (d, o) => new Date(d + "T12:00:00").toLocaleDateString("nl-BE", o);
 const nice = (x) => String(x).toLowerCase().replace(/(^|[\s'’-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase());
 const names = (l) => l.map((p) => `${nice(p.name)} (${p.rank})`).join(" & ") || "—";
-const S = { data: null, on: new Set(), month: null };
+const S = { data: null, on: new Set(), month: null, stats: null };
+const SK = "vms-stats-v1";
+try { S.stats = JSON.parse(localStorage.getItem(SK)); } catch {}
+const curPage = () => (location.hash.slice(1) in PAGES ? location.hash.slice(1) : "kalender");
+// Seizoenstotalen (alle enkelmatchen volgens de VTTL) komen uit een aparte, tragere aanvraag.
+async function loadStats(tries = 0) {
+  let partial = false;
+  try {
+    const d = await (await fetch("/api/stats")).json();
+    if (d.stats) { S.stats = { ...(S.stats || {}), ...d.stats }; partial = d.partial; try { localStorage.setItem(SK, JSON.stringify(S.stats)); } catch {} }
+  } catch {}
+  S.statsDone = true;
+  if (curPage() === "spelers") render();
+  if (partial && tries < 3) setTimeout(() => loadStats(tries + 1), 15000);
+}
 
 const sel = () => S.data.teams.filter((t) => S.on.has(t.team)).flatMap((t) => t.matches.map((m) => ({ ...m, team: t.team })))
   .sort((a, b) => (a.date || "9").localeCompare(b.date || "9"));
@@ -142,27 +159,36 @@ function vs(m) {
   return h("span", { class: "vs" }, h("b", {}, m.home), " vs ", h("b", {}, m.away));
 }
 
-const tip = h("div", { class: "tip", role: "tooltip", hidden: "" });
+const tip = h("div", { class: "tip", hidden: "" });
 document.body.append(tip);
-const hideTip = () => { tip.hidden = true; };
-function showTip(el, m) {
-  const res = result(m), v = m.venue, hs = m.ours == null ? history(m) : [];
-  tip.className = "tip t-" + m.team;
-  tip.replaceChildren(
-    h("b", {}, `${m.home} vs ${m.away}`),
-    h("div", { class: "k" }, `Ploeg ${m.team}${m.week ? " · speeldag " + m.week : ""}`),
-    h("div", {}, m.date ? fmt(m.date, { weekday: "long", day: "numeric", month: "long" }) + (m.time ? " · " + m.time : "") : "Datum nog niet bekend"),
-    m.ours == null ? h("div", {}, "Nog te spelen") : h("div", { class: res }, `Uitslag: ${m.ours} - ${m.theirs} (${res})`),
-    v ? h("div", {}, "📍 " + [v.name, v.address].filter(Boolean).join(", ")) : null,
-    hs.length ? h("div", { class: "k" }, "Eerder tegen hen: " + hs.map((x) => `${x.ours} - ${x.theirs}`).join(", ")) : null);
-  tip.hidden = false;
+let pinned = null; // aangeklikt kaartje blijft open
+const hideTip = () => { tip.hidden = true; pinned = null; };
+function place(el) {
   const r = el.getBoundingClientRect(), t = tip.getBoundingClientRect();
   tip.style.left = Math.max(8, Math.min(r.left, innerWidth - t.width - 8)) + "px";
   tip.style.top = (r.bottom + 6 + t.height > innerHeight ? Math.max(8, r.top - t.height - 6) : r.bottom + 6) + "px";
 }
-addEventListener("scroll", hideTip, true);
+function showTip(el, m, pin) {
+  const res = result(m), v = m.venue, hs = m.ours == null ? history(m) : [];
+  if (pin) pinned = el;
+  tip.className = "tip t-" + m.team + (pin ? " pin" : "");
+  tip.setAttribute("role", pin ? "dialog" : "tooltip");
+  tip.replaceChildren(
+    pin ? h("button", { class: "x", type: "button", "aria-label": "Sluiten", onclick: hideTip }, "✕") : null,
+    h("b", {}, `${m.home} vs ${m.away}`),
+    h("div", { class: "k" }, `Ploeg ${m.team}${m.week ? " · speeldag " + m.week : ""}`),
+    h("div", {}, m.date ? fmt(m.date, { weekday: "long", day: "numeric", month: "long" }) + (m.time ? " · " + m.time : "") : "Datum nog niet bekend"),
+    m.ours == null ? h("div", {}, "Nog te spelen") : h("div", { class: res }, `Uitslag: ${m.ours} - ${m.theirs} (${res})`),
+    v ? h("div", {}, "📍 ", v.name ? v.name + " · " : "",
+      h("a", { href: "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(v.address), target: "_blank", rel: "noopener" }, v.address)) : null,
+    hs.length ? h("div", { class: "k" }, "Eerder tegen hen: " + hs.map((x) => `${x.ours} - ${x.theirs}`).join(", ")) : null);
+  tip.hidden = false;
+  place(el);
+}
+addEventListener("scroll", () => (pinned ? place(pinned) : hideTip()), true);
+addEventListener("resize", () => pinned && place(pinned));
 addEventListener("keydown", (e) => e.key === "Escape" && hideTip());
-document.addEventListener("click", (e) => { if (!e.target.closest(".chip")) hideTip(); });
+document.addEventListener("click", (e) => { if (!e.target.closest(".chip, .tip")) hideTip(); });
 
 function history(m) {
   const opp = m.isHome ? m.away : m.home;
@@ -241,8 +267,9 @@ function calendar() {
       const opp = m.isHome ? m.away : m.home;
       const chip = h("button", { type: "button", class: "chip t-" + m.team },
         h("em", {}, m.team), h("span", {}, m.ours == null ? `${m.time} ${opp}` : `${m.ours} - ${m.theirs} ${opp}`));
-      for (const ev of ["mouseenter", "focus", "click"]) chip.addEventListener(ev, () => showTip(chip, m));
-      for (const ev of ["mouseleave", "blur"]) chip.addEventListener(ev, hideTip);
+      for (const ev of ["mouseenter", "focus"]) chip.addEventListener(ev, () => { if (!pinned) showTip(chip, m); });
+      chip.addEventListener("click", () => (pinned === chip ? hideTip() : showTip(chip, m, true)));
+      for (const ev of ["mouseleave", "blur"]) chip.addEventListener(ev, () => { if (!pinned) hideTip(); });
       cell.append(chip);
     }
     g.append(cell);
@@ -300,25 +327,30 @@ function players() {
   const list = [...people.values()].sort((a, b) => rk(a.rank) - rk(b.rank) || a.name.localeCompare(b.name));
   const wl = (a) => a.join(" - ");
   const tb = h("tbody");
+  let fb = false;
   for (const p of list) {
-    const e = st.get(p.id), single = e && e.single[0] + e.single[1] > 0;
+    const e = st.get(p.id), single = e && e.single[0] + e.single[1] > 0, tot = S.stats && S.stats[p.id];
+    const cell = tot ? wl([tot.w, tot.l]) : e ? (fb = true, wl(e.single) + "*") : "–";
     const more = h("tr", { class: "more", hidden: "" }, h("td", { colspan: "3" },
-      single ? h("p", {}, "Resultaten in enkel per klassement van de tegenstander (gewonnen - verloren)") : h("p", {}, "Nog geen enkelmatchen gespeeld dit seizoen."),
+      single ? h("p", {}, (tot ? `In de VMS-competitie (A/B/C): ${wl(e.single)}. ` : "") + "Per klassement van de tegenstander in die matchen (gewonnen - verloren)") : h("p", {}, "Geen enkelmatchen in de VMS-competitie (A/B/C)."),
       single ? h("div", { class: "vsgrid" }, ...Object.entries(e.vs).sort(([a], [b]) => rk(a) - rk(b)).map(([k, v]) => h("div", {}, h("span", {}, k), h("b", {}, wl(v))))) : null));
     const btn = h("button", { class: "lnk", "aria-expanded": "false", onclick: () => { const o = more.hidden; more.hidden = !o; btn.setAttribute("aria-expanded", String(o)); } }, nice(p.name));
-    tb.append(h("tr", {}, h("td", {}, btn), h("td", {}, p.rank), h("td", {}, e ? wl(e.single) : "–")), more);
+    tb.append(h("tr", {}, h("td", {}, btn), h("td", {}, p.rank), h("td", {}, cell)), more);
   }
   return [h("h2", {}, `Spelers (${list.length})`),
     h("p", { class: "note" }, "Klik op een speler voor meer details. Je verwachte klassement op het einde van het seizoen kan je berekenen op ",
       h("a", { href: "https://klassement.ttcoach.be/?lang=nl", target: "_blank", rel: "noopener" }, "klassement.ttcoach.be"), " (indicatief, niet van de VTTL)."),
-    h("div", { class: "card wrap" }, h("table", {}, h("thead", {}, h("tr", {}, ...["Speler", "Klassement", "Enkel"].map((x) => h("th", {}, x)))), tb))];
+    h("p", { class: "note" }, !S.stats ? (S.statsDone ? "Seizoenstotalen zijn nu niet beschikbaar; getoond zijn enkel de VMS-competitiematchen (*)." : "Seizoenstotalen laden…")
+      : fb ? "* nog niet beschikbaar: toont enkel de VMS-competitiematchen." : "Enkel = alle enkelmatchen dit seizoen volgens de VTTL."),
+    h("div", { class: "card wrap" }, h("table", {}, h("thead", {}, h("tr", {}, ...["Speler", "Klassement", "Enkel (seizoen)"].map((x) => h("th", {}, x)))), tb))];
 }
 
 const seasonLabel = () => { const y = 1999 + Number(S.data.season); return `${y}-${y + 1}`; };
 
 function render() {
   hideTip();
-  const page = (location.hash.slice(1) in PAGES) ? location.hash.slice(1) : "kalender";
+  const page = curPage();
+  if (page === "spelers" && !S.statsTried) { S.statsTried = true; loadStats(); }
   $("#pages").replaceChildren(...Object.entries(PAGES).map(([k, v]) => h("a", { href: "#" + k, ...(k === page ? { "aria-current": "page" } : {}) }, v)));
   const body = { kalender: calendar, uitslagen: results, klassementen: standings, spelers: players }[page]();
   $("#view").replaceChildren(h("p", { class: "season" }, "Seizoen " + seasonLabel()), ...(page === "spelers" ? body : [filters(), ...body]));

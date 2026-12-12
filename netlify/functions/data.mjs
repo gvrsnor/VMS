@@ -24,6 +24,9 @@ async function loadClubs(client, season) {
   return all;
 }
 
+// De VTTL-gegevens bevatten soms het woord "null" in adresvelden.
+const clean = (x) => String(x == null ? "" : x).replace(/\b(null|undefined)\b/gi, "").replace(/\s{2,}/g, " ").trim();
+
 function venueOf(e, clubs) {
   let v = e.VenueEntry || (e.Venue && typeof e.Venue === "object" ? e.Venue : null);
   if (!v) {
@@ -32,8 +35,8 @@ function venueOf(e, clubs) {
     v = list.find((x) => String(x.ClubVenue ?? x.Id) === String(e.Venue)) || list[0];
   }
   if (!v) return null;
-  const address = [v.Street, v.Town].filter(Boolean).join(", ");
-  return address ? { name: v.Name || "", address } : null;
+  const address = [clean(v.Street), clean(v.Town)].filter(Boolean).join(", ");
+  return address ? { name: clean(v.Name), address } : null;
 }
 
 // "1|-9,2|6" = set 1 verloren met 9 punten, set 2 gewonnen terwijl de tegenstander 6 punten haalde (thuisperspectief).
@@ -89,6 +92,13 @@ function rankRow(x) {
 
 const json = (body, status = 200, extra = {}) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...extra } });
+
+export { call, arr };
+export async function basics() {
+  const client = await getClient();
+  const season = Number((await call(client, "GetSeasons", {})).CurrentSeason);
+  return { client, season, clubId: process.env.CLUB_ID || "Vl-B318" };
+}
 
 export async function loadData(debug = false) {
   const client = await getClient();
