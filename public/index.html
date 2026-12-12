@@ -53,6 +53,7 @@ h2{font-size:1.15rem;margin:1.8rem 0 .6rem;font-weight:800}
 .pgrp h4 .r{margin:0}
 .pgrp h4 .t{margin-left:auto;font-weight:800;font-variant-numeric:tabular-nums}
 .pgrp ul.g{padding:0}
+.sc{margin-left:.35rem}
 button.chip{border:0;border-left:3px solid var(--c);width:100%;text-align:left;font-family:inherit;color:inherit;cursor:pointer}
 .tip{position:fixed;z-index:50;max-width:19rem;background:var(--card);color:var(--ink);border:1px solid var(--line);border-left:4px solid var(--c,var(--head));border-radius:10px;padding:.7rem .9rem;box-shadow:0 8px 24px rgba(0,0,0,.2);font-size:.88rem;pointer-events:none}
 .tip[hidden]{display:none}
@@ -187,7 +188,8 @@ function playerGroups(m) {
       h("span", { class: "t " + (x.t[0] > x.t[1] ? "gewonnen" : x.t[0] < x.t[1] ? "verloren" : "gelijk") }, x.t.join(" - "))),
     h("ul", { class: "g" }, ...x.games.map((g) => { const won = g.os > g.ts;
       return h("li", { class: won ? "w" : "l" }, h("b", {}, `${g.os} - ${g.ts}`),
-        h("span", { class: "r" }, g.forfeit ? "forfait" : won ? "gewonnen" : "verloren"), `tegen ${names(g.theirs)}`); }))]));
+        h("span", { class: "r" }, g.forfeit ? "forfait" : won ? "gewonnen" : "verloren"), `tegen ${names(g.theirs)}`,
+        g.sets && g.sets.length ? h("span", { class: "r sc" }, `(${g.sets.map(([a, b]) => `${a}-${b}`).join(", ")})`) : null); }))]));
 }
 
 function encounter(m) {
