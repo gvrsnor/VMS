@@ -48,6 +48,11 @@ h2{font-size:1.15rem;margin:1.8rem 0 .6rem;font-weight:800}
 .venue{padding:0 .8rem .7rem 3.2rem;font-size:.85rem;color:var(--mute)}
 .venue a,.note a{color:var(--link);font-weight:600}
 .gelijk{color:var(--mute)}
+.pgrp{padding:0 .8rem .6rem 3.2rem}
+.pgrp h4{margin:.7rem 0 .15rem;font-size:.95rem;display:flex;gap:.6rem;align-items:baseline}
+.pgrp h4 .r{margin:0}
+.pgrp h4 .t{margin-left:auto;font-weight:800;font-variant-numeric:tabular-nums}
+.pgrp ul.g{padding:0}
 button.chip{border:0;border-left:3px solid var(--c);width:100%;text-align:left;font-family:inherit;color:inherit;cursor:pointer}
 .tip{position:fixed;z-index:50;max-width:19rem;background:var(--card);color:var(--ink);border:1px solid var(--line);border-left:4px solid var(--c,var(--head));border-radius:10px;padding:.7rem .9rem;box-shadow:0 8px 24px rgba(0,0,0,.2);font-size:.88rem;pointer-events:none}
 .tip[hidden]{display:none}
@@ -116,7 +121,8 @@ const PAGES = { kalender: "Kalender", uitslagen: "Uitslagen", klassementen: "Kla
 const ORDER = "A B0 B2 B4 B6 C0 C2 C4 C6 D0 D2 D4 D6 E0 E2 E4 E6 NG".split(" ");
 const rk = (r) => { const i = ORDER.indexOf(r); return i < 0 ? 99 : i; };
 const fmt = (d, o) => new Date(d + "T12:00:00").toLocaleDateString("nl-BE", o);
-const names = (l) => l.map((p) => `${p.name} (${p.rank})`).join(" & ") || "—";
+const nice = (x) => String(x).toLowerCase().replace(/(^|[\s'’-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase());
+const names = (l) => l.map((p) => `${nice(p.name)} (${p.rank})`).join(" & ") || "—";
 const S = { data: null, on: new Set(), month: null };
 
 const sel = () => S.data.teams.filter((t) => S.on.has(t.team)).flatMap((t) => t.matches.map((m) => ({ ...m, team: t.team })))
@@ -165,22 +171,32 @@ function history(m) {
   return [...cur, ...old].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 4);
 }
 
+function playerGroups(m) {
+  const by = new Map();
+  for (const g of m.games) {
+    const key = g.ours.map((p) => p.id).join("+") || "?";
+    if (!by.has(key)) by.set(key, { ours: g.ours, games: [] });
+    by.get(key).games.push(g);
+  }
+  const tally = (l) => l.reduce((a, g) => (g.forfeit || g.os === g.ts ? a : g.os > g.ts ? [a[0] + 1, a[1]] : [a[0], a[1] + 1]), [0, 0]);
+  const groups = [...by.values()].map((x) => ({ ...x, t: tally(x.games), dbl: x.ours.length > 1 }))
+    .sort((a, b) => a.dbl - b.dbl || b.t[0] - a.t[0] || a.t[1] - b.t[1]);
+  return h("div", { class: "pgrp" }, ...groups.flatMap((x) => [
+    h("h4", {}, x.ours.length ? nice(x.ours.map((p) => p.name).join(" & ")) : "Onbekende speler",
+      h("span", { class: "r" }, x.dbl ? "dubbel" : x.ours[0] ? `(${x.ours[0].rank})` : ""),
+      h("span", { class: "t " + (x.t[0] > x.t[1] ? "gewonnen" : x.t[0] < x.t[1] ? "verloren" : "gelijk") }, x.t.join(" - "))),
+    h("ul", { class: "g" }, ...x.games.map((g) => { const won = g.os > g.ts;
+      return h("li", { class: won ? "w" : "l" }, h("b", {}, `${g.os} - ${g.ts}`),
+        h("span", { class: "r" }, g.forfeit ? "forfait" : won ? "gewonnen" : "verloren"), `tegen ${names(g.theirs)}`); }))]));
+}
+
 function encounter(m) {
   const res = result(m), pl = m.ours != null;
   const d = h("details", {}, h("summary", {}, badge(m.team),
     h("span", { class: "d" }, m.date ? fmt(m.date, { weekday: "long", day: "numeric", month: "long" }) + (m.time ? " · " + m.time : "") : "Datum nog niet bekend"),
     vs(m),
     h("span", { class: "s " + res }, pl ? `${m.ours} - ${m.theirs}` : "gepland", pl ? h("small", {}, res) : null)));
-  if (m.games.length) {
-    const ul = h("ul", { class: "g" });
-    for (const g of m.games) {
-      const won = g.os > g.ts;
-      ul.append(h("li", { class: won ? "w" : "l" }, h("b", {}, `${g.os} - ${g.ts}`),
-        h("span", { class: "r" }, g.forfeit ? "forfait" : won ? "gewonnen" : "verloren"),
-        `${names(g.ours)} tegen ${names(g.theirs)}`));
-    }
-    d.append(ul);
-  }
+  if (m.games.length) d.append(playerGroups(m));
   const v = !pl && !m.isHome && m.venue;
   const hs = pl ? [] : history(m);
   const hl = hs.length ? h("div", { class: "venue" }, "Eerder tegen deze ploeg: ", ...hs.flatMap((x, i) => [i ? " · " : "",
@@ -230,14 +246,14 @@ function calendar() {
     g.append(cell);
   }
   const step = (n) => () => { S.month = new Date(y, mo + n, 1); render(); };
-  const list = all.filter((m) => m.date.startsWith(`${y}-${pad(mo + 1)}`));
+  const list = all.filter((m) => m.ours == null && m.date.startsWith(`${y}-${pad(mo + 1)}`));
   return [
     h("div", { class: "cal-head" }, h("button", { onclick: step(-1), "aria-label": "Vorige maand" }, "‹"),
       h("h2", {}, S.month.toLocaleDateString("nl-BE", { month: "long", year: "numeric" })),
       h("button", { onclick: step(1), "aria-label": "Volgende maand" }, "›")),
     g,
-    h("h2", {}, "Ontmoetingen deze maand"),
-    list.length ? h("div", { class: "card" }, ...list.map(encounter)) : h("p", { class: "empty" }, "Geen ontmoetingen in deze maand."), ...subscribe()];
+    h("h2", {}, "Komende ontmoetingen deze maand"),
+    list.length ? h("div", { class: "card" }, ...list.map(encounter)) : h("p", { class: "empty" }, "Geen komende ontmoetingen in deze maand."), ...subscribe()];
 }
 
 function results() {
@@ -287,7 +303,7 @@ function players() {
     const more = h("tr", { class: "more", hidden: "" }, h("td", { colspan: "3" },
       single ? h("p", {}, "Resultaten in enkel per klassement van de tegenstander (gewonnen - verloren)") : h("p", {}, "Nog geen enkelmatchen gespeeld dit seizoen."),
       single ? h("div", { class: "vsgrid" }, ...Object.entries(e.vs).sort(([a], [b]) => rk(a) - rk(b)).map(([k, v]) => h("div", {}, h("span", {}, k), h("b", {}, wl(v))))) : null));
-    const btn = h("button", { class: "lnk", "aria-expanded": "false", onclick: () => { const o = more.hidden; more.hidden = !o; btn.setAttribute("aria-expanded", String(o)); } }, p.name);
+    const btn = h("button", { class: "lnk", "aria-expanded": "false", onclick: () => { const o = more.hidden; more.hidden = !o; btn.setAttribute("aria-expanded", String(o)); } }, nice(p.name));
     tb.append(h("tr", {}, h("td", {}, btn), h("td", {}, p.rank), h("td", {}, e ? wl(e.single) : "–")), more);
   }
   return [h("h2", {}, `Spelers (${list.length})`),
