@@ -36,6 +36,17 @@ function venueOf(e, clubs) {
   return address ? { name: v.Name || "", address } : null;
 }
 
+// "1|-9,2|6" = set 1 verloren met 9 punten, set 2 gewonnen terwijl de tegenstander 6 punten haalde (thuisperspectief).
+function parseSets(str, home) {
+  return String(str || "").split(",").map((p) => p.split("|")[1]).filter((v) => v != null && v.trim() !== "").map((v) => {
+    const neg = v.trim().startsWith("-"), loser = Math.abs(parseInt(v, 10));
+    if (Number.isNaN(loser)) return null;
+    const winner = Math.max(11, loser + 2);
+    const [hp, ap] = neg ? [loser, winner] : [winner, loser];
+    return home ? [hp, ap] : [ap, hp]; // [onze punten, hun punten]
+  }).filter(Boolean);
+}
+
 function shape(e, clubId, clubs) {
   const home = String(e.HomeClub) === String(clubId);
   const score = /^\d+\s*-\s*\d+$/.test(e.Score || "") ? e.Score.split("-").map(Number) : [null, null];
@@ -58,6 +69,7 @@ function shape(e, clubId, clubs) {
         ours: home ? hp : ap, theirs: home ? ap : hp,
         os: home ? hs : as, ts: home ? as : hs,
         forfeit: !!(r.IsHomeForfeited || r.IsAwayForfeited),
+        sets: parseSets(r.Scores, home),
       });
     }
   }
