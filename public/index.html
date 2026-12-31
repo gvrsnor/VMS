@@ -54,6 +54,9 @@ h2{font-size:1.15rem;margin:1.8rem 0 .6rem;font-weight:800}
 .pgrp h4 .t{margin-left:.2rem;font-weight:800;font-variant-numeric:tabular-nums}
 .pgrp ul.g{padding:0}
 .sc{margin-left:.35rem}
+.chip .ho{font-style:normal;font-size:.7rem;flex:none}
+.chip.home{background:color-mix(in srgb,var(--c) 28%,var(--card))}
+.chip.away{background:var(--card);box-shadow:inset 0 0 0 1px var(--c)}
 button.chip{border:0;border-left:3px solid var(--c);width:100%;text-align:left;font-family:inherit;color:inherit;cursor:pointer}
 .tip{position:fixed;z-index:50;max-width:19rem;background:var(--card);color:var(--ink);border:1px solid var(--line);border-left:4px solid var(--c,var(--head));border-radius:10px;padding:.7rem .9rem;box-shadow:0 8px 24px rgba(0,0,0,.2);font-size:.88rem;pointer-events:none}
 .tip[hidden]{display:none}
@@ -176,7 +179,7 @@ function showTip(el, m, pin) {
   tip.replaceChildren(
     pin ? h("button", { class: "x", type: "button", "aria-label": "Sluiten", onclick: hideTip }, "✕") : null,
     h("b", {}, `${m.home} vs ${m.away}`),
-    h("div", { class: "k" }, `Ploeg ${m.team}${m.week ? " · speeldag " + m.week : ""}`),
+    h("div", { class: "k" }, `Ploeg ${m.team} · ${m.isHome ? "🏠 thuismatch" : "🚗 uitmatch"}${m.week ? " · speeldag " + m.week : ""}`),
     h("div", {}, m.date ? fmt(m.date, { weekday: "long", day: "numeric", month: "long" }) + (m.time ? " · " + m.time : "") : "Datum nog niet bekend"),
     m.ours == null ? h("div", {}, "Nog te spelen") : h("div", { class: res }, `Uitslag: ${m.ours} - ${m.theirs} (${res})`),
     v ? h("div", {}, "📍 ", v.name ? v.name + " · " : "",
@@ -221,7 +224,7 @@ function playerGroups(m) {
 function encounter(m) {
   const res = result(m), pl = m.ours != null;
   const d = h("details", {}, h("summary", {}, badge(m.team),
-    h("span", { class: "d" }, m.date ? fmt(m.date, { weekday: "long", day: "numeric", month: "long" }) + (m.time ? " · " + m.time : "") : "Datum nog niet bekend"),
+    h("span", { class: "d" }, (m.date ? fmt(m.date, { weekday: "long", day: "numeric", month: "long" }) + (m.time ? " · " + m.time : "") : "Datum nog niet bekend") + (m.isHome ? " · thuis" : " · uit")),
     vs(m),
     h("span", { class: "s " + res }, pl ? `${m.ours} - ${m.theirs}` : "gepland", pl ? h("small", {}, res) : null)));
   if (m.games.length) d.append(playerGroups(m));
@@ -265,8 +268,8 @@ function calendar() {
     const cell = h("div", { class: "day" + (d.getMonth() !== mo ? " off" : "") + (k === today ? " today" : "") }, h("span", { class: "n" }, d.getDate()));
     for (const m of by[k] || []) {
       const opp = m.isHome ? m.away : m.home;
-      const chip = h("button", { type: "button", class: "chip t-" + m.team },
-        h("em", {}, m.team), h("span", {}, m.ours == null ? `${m.time} ${opp}` : `${m.ours} - ${m.theirs} ${opp}`));
+      const chip = h("button", { type: "button", class: "chip t-" + m.team + (m.isHome ? " home" : " away"), "aria-label": `${m.isHome ? "Thuis" : "Uit"}: ${m.home} vs ${m.away}` },
+        h("em", {}, m.team), h("i", { class: "ho", "aria-hidden": "true" }, m.isHome ? "🏠" : "🚗"), h("span", {}, m.ours == null ? `${m.time} ${opp}` : `${m.ours} - ${m.theirs} ${opp}`));
       for (const ev of ["mouseenter", "focus"]) chip.addEventListener(ev, () => { if (!pinned) showTip(chip, m); });
       chip.addEventListener("click", () => (pinned === chip ? hideTip() : showTip(chip, m, true)));
       for (const ev of ["mouseleave", "blur"]) chip.addEventListener(ev, () => { if (!pinned) hideTip(); });
@@ -281,6 +284,7 @@ function calendar() {
       h("h2", {}, S.month.toLocaleDateString("nl-BE", { month: "long", year: "numeric" })),
       h("button", { onclick: step(1), "aria-label": "Volgende maand" }, "›")),
     g,
+    h("p", { class: "note" }, "🏠 thuismatch (gevuld) · 🚗 uitmatch (omlijnd)"),
     h("h2", {}, "Komende ontmoetingen deze maand"),
     list.length ? h("div", { class: "card" }, ...list.map(encounter)) : h("p", { class: "empty" }, "Geen komende ontmoetingen in deze maand."), ...subscribe()];
 }
